@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from "react";
-import { View, Text, Pressable, StyleSheet, Modal } from "react-native";
+import { View, Text, Pressable, StyleSheet, Modal, Alert } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import CameraButton from "./CameraButton";
 import { useNavigation } from "@react-navigation/native";
 
-export default function CameraOptions() {
+export default function CameraOptions({ style }) {
   const [showOptions, setShowOptions] = useState(false);
   const navigation = useNavigation();
   const [nextImage, setNextImage] = useState(null);
@@ -121,7 +121,7 @@ export default function CameraOptions() {
 
   return (
     <>
-      <CameraButton onPress={() => setShowOptions(true)} />
+      <CameraButton style={style} onPress={() => setShowOptions(true)} />
       <Modal
         visible={showOptions}
         animationType="slide"

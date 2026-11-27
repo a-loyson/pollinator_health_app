@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Button, Image, Text, View, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
 export default function DetailsScreen({ route, navigation }) {
   const { 
@@ -19,8 +20,13 @@ export default function DetailsScreen({ route, navigation }) {
     combinedAccuracy,
     bertConfidence,
     predictedSpecies,
-    bestModel
+    bestModel,
+    // Set by SubmissionDetails' photo screening step.
+    rejection,   // { category: "not_flower" | "flower_not_solidago", reason }
+    screening,   // "possible_solidago" | "unavailable" when a prediction ran
   } = route.params;
+
+  const isNotFlower = rejection?.category === "not_flower";
 
   // The predicted species / accuracy can arrive under different param names
   // depending on the entry screen (the submit flow only passes `prediction` and
@@ -31,6 +37,11 @@ export default function DetailsScreen({ route, navigation }) {
     combinedAccuracy ??
     prediction?.confidencePercentage ??
     inceptionV3ModelAccuracy;
+  // The species model always spreads 100% across the 18 species, so a weak
+  // top score is worth flagging even when the photo passed screening.
+  const LOW_CONFIDENCE_PERCENT = 50;
+  const isLowConfidence =
+    displayAccuracy != null && parseFloat(displayAccuracy) < LOW_CONFIDENCE_PERCENT;
   const topPredictions =
     inceptionV3AllPredictions?.length
       ? inceptionV3AllPredictions
@@ -50,7 +61,30 @@ export default function DetailsScreen({ route, navigation }) {
           <Image source={{ uri: image }} style={styles.image} />
         </View>
 
-        {prediction ? (
+        {rejection ? (
+          /* Photo failed the "is this plausibly a Solidago?" screening, so no
+             species prediction was run. */
+          <View style={styles.combinedAccuracyCard}>
+            <Ionicons
+              name={isNotFlower ? "close-circle-outline" : "flower-outline"}
+              size={44}
+              color="#4c5345"
+              style={{ marginBottom: 8 }}
+            />
+            <Text style={styles.combinedAccuracyTitle}>Result</Text>
+            <Text style={styles.rejectionTitle}>
+              {isNotFlower ? "Not a Flower" : "Not a Solidago"}
+            </Text>
+            {!!rejection.reason && (
+              <Text style={styles.rejectionReason}>{rejection.reason}</Text>
+            )}
+            <Text style={styles.rejectionTip}>
+              {isNotFlower
+                ? "FloraLens identifies Solidago (goldenrod) plants. Try a clear photo of the flower cluster and leaves."
+                : "This flower doesn't look like a goldenrod. If you think it is one, try a closer, well-lit photo of the flower cluster and leaves."}
+            </Text>
+          </View>
+        ) : prediction ? (
           <>
             {/* Predicted species + accuracy hero card */}
             <View style={styles.combinedAccuracyCard}>
@@ -60,7 +94,20 @@ export default function DetailsScreen({ route, navigation }) {
                 <>
                   <Text style={styles.combinedAccuracyValue}>{displayAccuracy}%</Text>
                   <Text style={styles.combinedAccuracySubtext}>Model Confidence</Text>
+                  {isLowConfidence && (
+                    <View style={styles.lowConfidenceTag}>
+                      <Text style={styles.lowConfidenceText}>
+                        Low confidence — consider a clearer photo
+                      </Text>
+                    </View>
+                  )}
                 </>
+              )}
+              {screening === "unavailable" && (
+                <Text style={styles.screeningNote}>
+                  We couldn't verify that this photo shows a Solidago, so this
+                  result may not be reliable.
+                </Text>
               )}
             </View>
 
@@ -250,6 +297,16 @@ export default function DetailsScreen({ route, navigation }) {
           </View>
         )}
 
+        {rejection ? (
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={styles.tryAgainButton}
+              onPress={() => navigation.navigate("Tabs", { screen: "Home" })}
+            >
+              <Text style={styles.chatButtonText}>Try Another Photo</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
         <View style={styles.buttonContainer}>
           <TouchableOpacity
             style={styles.chatButton}
@@ -271,6 +328,7 @@ export default function DetailsScreen({ route, navigation }) {
             color="#7E8973"
           />
         </View>
+        )}
       </View>
     </ScrollView>
   );
@@ -666,6 +724,57 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 3,
     elevation: 3,
+  },
+  tryAgainButton: {
+    backgroundColor: '#4c5345',
+    paddingVertical: 15,
+    paddingHorizontal: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  rejectionTitle: {
+    fontSize: 30,
+    fontWeight: 'bold',
+    color: '#4c5345',
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  rejectionReason: {
+    fontSize: 16,
+    color: '#2f2f28',
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  rejectionTip: {
+    fontSize: 13,
+    color: '#666',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  lowConfidenceTag: {
+    marginTop: 4,
+    backgroundColor: '#FFF3CD',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  lowConfidenceText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#8A6D3B',
+    textAlign: 'center',
+  },
+  screeningNote: {
+    marginTop: 10,
+    fontSize: 12,
+    color: '#888',
+    textAlign: 'center',
+    fontStyle: 'italic',
   },
   chatButtonText: {
     color: '#fff',

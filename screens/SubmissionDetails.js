@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Button, Image, Text, TextInput, View, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert } from "react-native";
 import * as Location from "expo-location";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -6,6 +6,9 @@ import ModelService from "../services/modelService";
 import { uploadToFirebase } from "../services/uploadImage";
 import { API_URL } from "../config";
 import { getAuthHeader } from "../services/authHeader";
+import { screenImage, SCREEN } from "../services/screenImage";
+import { storage } from "../services/firebase";
+import { ref, deleteObject } from "firebase/storage";
 
 export default function SubmissionDetails({ route, navigation }) {
   const { image, metadata } = route.params;
@@ -15,7 +18,22 @@ export default function SubmissionDetails({ route, navigation }) {
   const [date, setDate] = useState(metadata?.date ? new Date(metadata.date) : new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [stage, setStage] = useState("Analyzing plant image...");
   const isFormValid = date && location !== null;
+
+  // Identifies the current analysis run. Bumping it cancels any in-flight run:
+  // the model can't be interrupted mid-prediction, but once a step finishes
+  // the run checks this and stops before uploading, saving or navigating.
+  const runIdRef = useRef(0);
+
+  // If the user leaves the screen (Cancel, back gesture, hardware back),
+  // make sure a pending analysis doesn't later push the results screen.
+  useEffect(() => () => { runIdRef.current += 1; }, []);
+
+  const cancelAnalysis = () => {
+    runIdRef.current += 1;
+    setIsAnalyzing(false);
+  };
 
 
   function parseLocationString(text) {
@@ -72,14 +90,45 @@ export default function SubmissionDetails({ route, navigation }) {
       return;
     }
 
+    const runId = ++runIdRef.current;
+    const isCancelled = () => runIdRef.current !== runId;
+
     setIsAnalyzing(true);
+    setStage("Checking photo...");
 
     try {
-      const prediction = await ModelService.predictSpecies(image);
-
+      // 1. Upload first: the screening check runs on the server and needs the
+      //    photo's Storage URL.
       console.log("Uploading image to Firebase Storage...");
       const imageUrl = await uploadToFirebase(image);
       console.log("Image uploaded:", imageUrl);
+      if (isCancelled()) return;
+
+      // 2. Is this plausibly a Solidago at all? The species model only knows
+      //    the 18 Solidago species and would otherwise "identify" anything.
+      const screening = await screenImage(imageUrl);
+      console.log("Photo screening:", screening);
+      if (isCancelled()) return;
+
+      if (
+        screening.category === SCREEN.NOT_FLOWER ||
+        screening.category === SCREEN.FLOWER_NOT_SOLIDAGO
+      ) {
+        // Rejected photos aren't saved as sightings: drop the upload too.
+        deleteObject(ref(storage, imageUrl)).catch((e) =>
+          console.log("Could not delete rejected upload:", e.message)
+        );
+        navigation.push("Details", {
+          image: imageUrl,
+          rejection: { category: screening.category, reason: screening.reason },
+        });
+        return;
+      }
+
+      // 3. Possible Solidago (or the check was unavailable - fail open).
+      setStage("Identifying species...");
+      const prediction = await ModelService.predictSpecies(image);
+      if (isCancelled()) return;
 
       // Persist the sighting to the Django backend. This is a best-effort save:
       // the backend runs over cleartext HTTP on a LAN IP and may be unreachable
@@ -107,11 +156,13 @@ export default function SubmissionDetails({ route, navigation }) {
         console.log("Sighting saved, status:", res.status);
       } catch (saveError) {
         console.log("Sighting save failed (backend unreachable?):", saveError.message);
+        if (isCancelled()) return;
         Alert.alert(
           "Saved locally only",
           "Your species result is ready, but the sighting could not be saved to the server. Check that the backend is running and reachable."
         );
       }
+      if (isCancelled()) return;
 
       navigation.push("Details", {
         image: imageUrl,
@@ -123,13 +174,16 @@ export default function SubmissionDetails({ route, navigation }) {
         inceptionV3AllPredictions: prediction.inceptionV3AllPredictions,
         inceptionV3ModelAccuracy: prediction.inceptionV3ModelAccuracy,
         bestModel: prediction.bestModel,
+        screening: screening.category,
         description,
         location,
       });
     } catch (error) {
+      if (isCancelled()) return;
       Alert.alert("Error", "Could not analyze image: " + error.message);
     } finally {
-      setIsAnalyzing(false);
+      // Only the active run may clear the spinner; a cancelled run already did.
+      if (!isCancelled()) setIsAnalyzing(false);
     }
   };
 
@@ -189,8 +243,7 @@ export default function SubmissionDetails({ route, navigation }) {
         )}
       </Pressable>
       <Pressable style={styles.cancelButton}
-        onPress={() => navigation.goBack()}
-        disabled={isAnalyzing}>
+        onPress={() => navigation.goBack()}>
         <Text style={{ color: "#000000ff" }}>Cancel</Text>
       </Pressable>
     </View>
@@ -198,7 +251,16 @@ export default function SubmissionDetails({ route, navigation }) {
     {isAnalyzing && (
       <View style={styles.loadingOverlay}>
         <ActivityIndicator size="large" color="#606551" />
-        <Text style={styles.loadingText}>Analyzing plant image...</Text>
+        <Text style={styles.loadingText}>{stage}</Text>
+        <Pressable
+          style={({ pressed }) => [styles.overlayCancelButton, pressed && { opacity: 0.7 }]}
+          onPress={cancelAnalysis}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel analysis"
+        >
+          <Text style={styles.overlayCancelText}>Cancel</Text>
+        </Pressable>
       </View>
     )}
     </ScrollView>
@@ -266,6 +328,23 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: "#2f2f28",
     fontWeight: "600",
+  },
+  overlayCancelButton: {
+    marginTop: 20,
+    backgroundColor: "#ffffff",
+    paddingVertical: 12,
+    paddingHorizontal: 40,
+    borderRadius: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+  overlayCancelText: {
+    color: "#2f2f28",
+    fontWeight: "bold",
+    fontSize: 15,
   },
   cancelButton: {
     backgroundColor: "rgba(255, 255, 255, 1)",

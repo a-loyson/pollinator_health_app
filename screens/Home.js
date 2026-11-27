@@ -4,11 +4,14 @@ import * as ImagePicker from "expo-image-picker";
 import ModelService from "../services/modelService";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../config";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
+import CameraOptions from "../components/CameraOptions";
 
 export default function Upload({ navigation, setIsLoggedIn }) {
   const [image, setImage] = useState(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [plantDescription, setPlantDescription] = useState('');
+  const tabBarHeight = useBottomTabBarHeight();
 
     const logout = async () => {
     await fetch(`${API_URL}/api/logout/`, {
@@ -98,28 +101,70 @@ export default function Upload({ navigation, setIsLoggedIn }) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContainer}>
-      <View style={[styles.container, image && styles.containerWithImage]}>
-        <Text style={styles.title}>Solidago Species Identifier</Text>
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={[
+        styles.scrollContainer,
+        // Keep the footer just above the floating tab bar on every device.
+        { paddingBottom: tabBarHeight + 16 },
+      ]}
+    >
+      <View style={styles.hero}>
+        <Image
+          source={require("../assets/floralens-logo.png")}
+          style={styles.logo}
+          accessibilityLabel="FloraLens logo"
+        />
+        <Text style={styles.title}>FloraLens</Text>
         <Text style={styles.description}>
           Take or select a photo of a Solidago (goldenrod) plant to identify its species.
         </Text>
-        <Pressable onPress={() => navigation.navigate("PrivacyPolicy")}>
-          <Text>Privacy Policy</Text>
+        <CameraOptions style={styles.cameraButton} />
+      </View>
+
+      <View style={styles.footer}>
+        <Pressable onPress={() => navigation.navigate("PrivacyPolicy")} hitSlop={8}>
+          <Text style={styles.footerLink}>Privacy Policy</Text>
         </Pressable>
-        <Pressable onPress={() => navigation.navigate("Terms")} style={{marginTop: 2}}>
-          <Text>Terms of Service</Text>
+        <Pressable onPress={() => navigation.navigate("Terms")} hitSlop={8} style={{ marginTop: 4 }}>
+          <Text style={styles.footerLink}>Terms of Service</Text>
         </Pressable>
-       </View>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  scroll: {
+    backgroundColor: "#EAE2DC",
+  },
   scrollContainer: {
     flexGrow: 1,
-    paddingBottom: 100,
-    backgroundColor: "#EAE2DC",
+    paddingHorizontal: 20,
+    paddingTop: 20,
+  },
+  hero: {
+    // Fills the space above the footer and centres the logo + title in it.
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  logo: {
+    width: 96,
+    height: 117, // keeps the logo's 407x495 aspect ratio
+    resizeMode: "contain",
+    marginBottom: 4,
+  },
+  cameraButton: {
+    marginTop: 20,
+  },
+  footer: {
+    alignItems: "center",
+    paddingTop: 24,
+  },
+  footerLink: {
+    fontSize: 13,
+    color: "#4c5345",
   },
   buttonGroup: {
     marginVertical: 8, 
@@ -148,7 +193,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#666',
     textAlign: 'center',
-    marginBottom: "50%",
     paddingHorizontal: 10,
   },
   subtitle: {

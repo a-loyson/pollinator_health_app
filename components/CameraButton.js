@@ -1,9 +1,14 @@
 import { TouchableOpacity, View, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-export default function CameraButton({ onPress }) {
+export default function CameraButton({ onPress, style }) {
   return (
-    <TouchableOpacity onPress={onPress} style={styles.container}>
+    <TouchableOpacity
+      onPress={onPress}
+      style={[styles.container, style]}
+      accessibilityRole="button"
+      accessibilityLabel="Take or upload a photo"
+    >
       <View style={styles.button}>
         <Ionicons name="camera-outline" size={30} color="#EAE2DC" />
       </View>
@@ -13,7 +18,6 @@ export default function CameraButton({ onPress }) {
 
 const styles = StyleSheet.create({
   container: {
-    top: -15,
     justifyContent: "center",
     alignItems: "center",
   },

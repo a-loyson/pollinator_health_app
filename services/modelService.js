@@ -311,9 +311,13 @@ class ModelService {
           this.isInceptionV3Loaded = true;
           console.log('InceptionV3 model loaded successfully');
         } catch (inceptionError) {
+          // Don't fall back to fake predictions - surface the failure. The
+          // loaded flag stays false so the next attempt retries the download.
           console.error('Error loading InceptionV3 model:', inceptionError);
-          console.log('Continuing with mock predictions for InceptionV3');
-          this.isInceptionV3Loaded = true;
+          throw new Error(
+            'The species identification model could not be loaded. ' +
+            'Check your internet connection and try again.'
+          );
         }
       }
 
@@ -330,7 +334,7 @@ class ModelService {
       }
     } catch (error) {
       console.error('Error loading models:', error);
-      throw new Error('Failed to initialize model service');
+      throw error;
     }
   }
 
@@ -441,29 +445,19 @@ class ModelService {
 
       // InceptionV3 is the only image classifier. Build predictions in class
       // order so they can be combined with the text scores by index.
-      let inceptionByClass;
-      if (this.inceptionV3Model) {
-        const inceptionOutput = this.inceptionV3Model.predict(preprocessedImage);
-        const inceptionData = await inceptionOutput.data();
-        inceptionByClass = this.speciesLabels.map((species, index) => ({
-          class: index,
-          species: species,
-          confidence: inceptionData[index],
-          confidencePercentage: (inceptionData[index] * 100).toFixed(2)
-        }));
-        inceptionOutput.dispose();
-      } else {
-        // Mock predictions if model not loaded
-        inceptionByClass = this.speciesLabels.map((species, index) => {
-          const randomConfidence = Math.random();
-          return {
-            class: index,
-            species: species,
-            confidence: randomConfidence,
-            confidencePercentage: (randomConfidence * 100).toFixed(2)
-          };
-        });
+      if (!this.inceptionV3Model) {
+        preprocessedImage.dispose();
+        throw new Error('The species identification model is not loaded.');
       }
+      const inceptionOutput = this.inceptionV3Model.predict(preprocessedImage);
+      const inceptionData = await inceptionOutput.data();
+      const inceptionByClass = this.speciesLabels.map((species, index) => ({
+        class: index,
+        species: species,
+        confidence: inceptionData[index],
+        confidencePercentage: (inceptionData[index] * 100).toFixed(2)
+      }));
+      inceptionOutput.dispose();
 
       const inceptionV3Predictions = inceptionByClass
         .slice()
@@ -519,7 +513,7 @@ class ModelService {
           bert: this.isBertLoaded && hasTextInput
         },
         hasTextDescription: hasTextInput,
-        note: this.inceptionV3Model ? 'Using InceptionV3 TensorFlow.js model' : 'Using mock predictions - model not loaded'
+        note: 'Using InceptionV3 TensorFlow.js model'
       };
     } catch (error) {
       console.error('Error making prediction:', error);

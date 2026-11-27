@@ -44,6 +44,15 @@ export default function LoginScreen({ navigation }) {
           onChangeText={setPassword}
         />
 
+        <TouchableOpacity
+          style={styles.forgotLink}
+          onPress={() =>
+            navigation.navigate("ForgotPassword", { email: email.trim() })
+          }
+        >
+          <Text style={styles.forgotText}>Forgot password?</Text>
+        </TouchableOpacity>
+
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
         <TouchableOpacity style={styles.submitButton} onPress={login}>
@@ -89,6 +98,18 @@ const styles = StyleSheet.create({
     marginBottom: 15,
     borderRadius: 6,
     width: "100%",
+  },
+  forgotLink: {
+    alignSelf: "flex-end",
+    marginTop: -5,
+    marginBottom: 10,
+    paddingVertical: 4,
+  },
+  forgotText: {
+    color: "#4c5345",
+    fontSize: 14,
+    fontWeight: "600",
+    textDecorationLine: "underline",
   },
   errorText: {
     color: "#c0392b",
